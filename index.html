@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D 小鎮：GAME 電玩店與漫畫店</title>
+
+  <!-- 設定 importmap，讓瀏覽器把 "three" 指向本地端的 lib/three.module.js（不使用 CDN） -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./lib/three.module.js"
+      }
+    }
+  </script>
+
+  <style>
+    /* 全螢幕版面設定，避免出現捲軸與預設觸控手勢干擾 */
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0f172a;
+      font-family: "Microsoft JhengHei", "PingFang TC", sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    /* 3D 場景畫布佔滿整個畫面 */
+    #scene-canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    /* 互動提示文字（電腦版預設在畫面下方中央） */
+    #prompt-banner {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.9);
+      color: #f8fafc;
+      padding: 10px 24px;
+      border-radius: 999px;
+      font-size: 16px;
+      font-weight: bold;
+      letter-spacing: 0.5px;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      z-index: 20;
+      display: none;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    /* 闖關完成橫幅（畫面上方中央） */
+    #clear-banner {
+      position: fixed;
+      top: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: linear-gradient(135deg, #ec4899, #8b5cf6);
+      color: #ffffff;
+      padding: 14px 28px;
+      border-radius: 16px;
+      font-size: 20px;
+      font-weight: bold;
+      box-shadow: 0 10px 25px rgba(236, 72, 153, 0.45);
+      z-index: 25;
+      display: none;
+      pointer-events: none;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    /* 漫畫店室內看書／聊天資訊面板（左上角） */
+    #manga-hud {
+      position: fixed;
+      top: 20px;
+      left: 20px;
+      background: rgba(15, 23, 42, 0.9);
+      color: #f8fafc;
+      padding: 12px 18px;
+      border-radius: 14px;
+      font-size: 14px;
+      line-height: 1.5;
+      border: 1px solid rgba(96, 165, 250, 0.6);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+      z-index: 24;
+      display: none;
+      max-width: 350px;
+    }
+
+    #manga-hud button {
+      margin-top: 8px;
+      background: #2563eb;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 13px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    /* 走進電玩店時的黑幕轉場層 */
+    #blackout-overlay {
+      position: fixed;
+      inset: 0;
+      background: #000000;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.35s ease;
+      z-index: 30;
+    }
+
+    #blackout-overlay.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* 蓋在 3D 畫面上方的全螢幕 p5.js 遊戲 iframe */
+    #game-iframe {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      border: none;
+      background: #000000;
+      z-index: 35;
+      display: none;
+    }
+
+    /* 手機 / 觸控操作按鈕容器（預設隱藏，窄螢幕或觸控裝置顯示） */
+    #mobile-controls {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 22;
+      display: none;
+    }
+
+    /* 左下角方向按鈕九宮格 */
+    .dpad {
+      position: fixed;
+      left: 20px;
+      bottom: 20px;
+      width: 156px;
+      height: 156px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .dir-btn {
+      background: rgba(30, 41, 59, 0.82);
+      color: #ffffff;
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      border-radius: 12px;
+      font-size: 22px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+    }
+
+    .dir-btn:active,
+    .dir-btn.pressed {
+      background: rgba(59, 130, 246, 0.92);
+      transform: scale(0.95);
+    }
+
+    /* 右下角圓形「E」開門／互動按鈕 */
+    #btn-e {
+      position: fixed;
+      right: 24px;
+      bottom: 34px;
+      width: 76px;
+      height: 76px;
+      border-radius: 50%;
+      background: rgba(236, 72, 153, 0.9);
+      color: #ffffff;
+      border: 3px solid rgba(255, 255, 255, 0.7);
+      font-size: 26px;
+      font-weight: bold;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+    }
+
+    #btn-e:active,
+    #btn-e.pressed {
+      background: rgba(219, 39, 119, 1);
+      transform: scale(0.94);
+    }
+
+    /* 手機或窄螢幕版面：提示文字改放畫面上方，顯示方向鍵與 E 鍵 */
+    @media (max-width: 900px), (pointer: coarse) {
+      #mobile-controls {
+        display: block;
+      }
+      #prompt-banner {
+        bottom: auto;
+        top: 20px;
+        font-size: 15px;
+      }
+      #clear-banner {
+        top: 68px;
+        font-size: 17px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D 小鎮主畫布 -->
+  <canvas id="scene-canvas"></canvas>
+
+  <!-- 互動提示文字 -->
+  <div id="prompt-banner">按 E 開門</div>
+
+  <!-- 闖關完成橫幅 -->
+  <div id="clear-banner">闖關完成！得分 0 / 3</div>
+
+  <!-- 漫畫店室內看漫畫與聊天提示列 -->
+  <div id="manga-hud">
+    <div id="manga-status">漫畫店內：可自由走動、靠近椅子按 E 坐下看漫畫／聊天，走到門口按 E 離開。</div>
+    <button type="button" id="btn-leave-manga">離開漫畫店</button>
+  </div>
+
+  <!-- 進店轉場黑幕 -->
+  <div id="blackout-overlay"></div>
+
+  <!-- 蓋在 3D 畫面上方的全螢幕 p5.js 遊戲 iframe -->
+  <iframe id="game-iframe" title="p5.js 角色闖關測驗"></iframe>
+
+  <!-- 手機觸控控制層 -->
+  <div id="mobile-controls">
+    <div class="dpad" aria-label="方向按鈕">
+      <div></div>
+      <button type="button" class="dir-btn" id="btn-up" aria-label="向上">↑</button>
+      <div></div>
+      <button type="button" class="dir-btn" id="btn-left" aria-label="向左">←</button>
+      <div></div>
+      <button type="button" class="dir-btn" id="btn-right" aria-label="向右">→</button>
+      <div></div>
+      <button type="button" class="dir-btn" id="btn-down" aria-label="向下">↓</button>
+      <div></div>
+    </div>
+    <button type="button" id="btn-e" aria-label="開門">E</button>
+  </div>
+
+  <!-- 載入模組化的 scene.js -->
+  <script type="module" src="./scene.js"></script>
+</body>
+</html>
